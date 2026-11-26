@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ControlByWeb relay boards are usually reached over plain HTTP on the shop LAN,
+     so cleartext traffic must be allowed. Use https:// in Settings where the board supports it. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
