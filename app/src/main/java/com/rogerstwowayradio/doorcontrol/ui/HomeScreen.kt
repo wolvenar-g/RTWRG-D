@@ -27,7 +27,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -45,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rogerstwowayradio.doorcontrol.Conn
 import com.rogerstwowayradio.doorcontrol.MainViewModel
+import com.rogerstwowayradio.doorcontrol.ScanState
 import com.rogerstwowayradio.doorcontrol.data.AppSettings
 import com.rogerstwowayradio.doorcontrol.data.DoorConfig
 import com.rogerstwowayradio.doorcontrol.data.LogEntry
@@ -60,6 +63,7 @@ private val timeFmt: DateTimeFormatter =
 @Composable
 fun HomeScreen(vm: MainViewModel, settings: AppSettings, onOpenSettings: () -> Unit) {
     val ui by vm.ui.collectAsStateWithLifecycle()
+    val scan by vm.scan.collectAsStateWithLifecycle()
     val log by vm.log.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var confirmDoor by remember { mutableStateOf<DoorConfig?>(null) }
@@ -94,8 +98,25 @@ fun HomeScreen(vm: MainViewModel, settings: AppSettings, onOpenSettings: () -> U
                 }
             }
 
-            if (ui.conn == Conn.NotConfigured) {
-                item(span = { GridItemSpan(maxLineSpan) }) { SetupCard(onOpenSettings) }
+            // Only shown while there's no saved controller: searching, or search came up empty.
+            when (val c = ui.conn) {
+                Conn.Searching -> item(span = { GridItemSpan(maxLineSpan) }) {
+                    SearchingCard((scan as? ScanState.Running)?.progress ?: 0f)
+                }
+                is Conn.NotConfigured -> item(span = { GridItemSpan(maxLineSpan) }) {
+                    SetupCard(c.reason, onSearchAgain = vm::autoFind, onOpenSettings = onOpenSettings)
+                }
+                else -> Unit
+            }
+
+            if (settings.debug) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Text(
+                        "DEBUG · controller ${settings.host.ifBlank { "(none)" }}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             items(doors, key = { it.relay }) { door ->
@@ -109,6 +130,7 @@ fun HomeScreen(vm: MainViewModel, settings: AppSettings, onOpenSettings: () -> U
                 )
             }
 
+            if (settings.debug) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SectionLabel("Recent activity", Modifier.weight(1f))
@@ -127,6 +149,7 @@ fun HomeScreen(vm: MainViewModel, settings: AppSettings, onOpenSettings: () -> U
                 }
             } else {
                 items(log.take(20), span = { GridItemSpan(maxLineSpan) }) { LogRow(it) }
+            }
             }
         }
     }
@@ -148,18 +171,32 @@ fun fmtSeconds(s: Float): String =
     if (s % 1f == 0f) "${s.toInt()} second" + (if (s == 1f) "" else "s") else "$s seconds"
 
 @Composable
-private fun SetupCard(onOpenSettings: () -> Unit) {
+private fun SearchingCard(progress: Float) {
     Card(shape = RoundedCornerShape(20.dp)) {
         Column(Modifier.padding(20.dp)) {
-            Text("Connect to the door controller", style = MaterialTheme.typography.titleMedium)
+            Text("Looking for the door controller…", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.size(10.dp))
+            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
+@Composable
+private fun SetupCard(reason: String, onSearchAgain: () -> Unit, onOpenSettings: () -> Unit) {
+    Card(shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.padding(20.dp)) {
+            Text("Door controller not found", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.size(6.dp))
             Text(
-                "Enter the controller's IP address and password to start operating the shop doors.",
+                reason,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.size(14.dp))
-            Button(onClick = onOpenSettings, colors = ButtonDefaults.buttonColors()) { Text("Open settings") }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = onSearchAgain, colors = ButtonDefaults.buttonColors()) { Text("Search again") }
+                OutlinedButton(onClick = onOpenSettings) { Text("Settings") }
+            }
         }
     }
 }

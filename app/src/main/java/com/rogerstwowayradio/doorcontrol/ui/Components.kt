@@ -105,9 +105,10 @@ fun BrandHeader(conn: Conn, trailing: @Composable () -> Unit) {
 @Composable
 fun ConnPill(conn: Conn) {
     val (color, text) = when (conn) {
-        is Conn.Online -> OkGreen to if (conn.viaRemote) "Online · remote" else "Online"
+        Conn.Online -> OkGreen to "Online"
         Conn.Connecting -> Amber to "Connecting…"
-        Conn.NotConfigured -> Muted to "Not set up"
+        Conn.Searching -> Amber to "Searching for controller…"
+        is Conn.NotConfigured -> Muted to "Not set up"
         is Conn.Offline -> MaterialTheme.colorScheme.error to "Offline · ${conn.reason}"
     }
     Row(verticalAlignment = Alignment.CenterVertically) {

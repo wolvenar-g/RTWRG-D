@@ -36,9 +36,9 @@ val DEFAULT_DOORS = listOf(
 data class AppSettings(
     /** LAN address of the controller, e.g. 192.168.1.50 or 192.168.1.50:8080 */
     val host: String = "",
-    /** Optional outside address (port-forward / DDNS) tried when the LAN address can't be reached. */
-    val remoteHost: String = "",
     val useHttps: Boolean = false,
+    /** Off = controller has no password (current shop setup). */
+    val authEnabled: Boolean = false,
     val username: String = "admin",
     val password: String = "",
     val pulseSeconds: Float = 1f,
@@ -46,14 +46,16 @@ data class AppSettings(
     val pollSeconds: Int = 3,
     /** Empty = no PIN lock. */
     val pin: String = "",
+    /** Shows the activity log and controller address on the main screen. */
+    val debug: Boolean = false,
     val doors: List<DoorConfig> = DEFAULT_DOORS,
 ) {
-    val isConfigured: Boolean get() = host.isNotBlank() || remoteHost.isNotBlank()
-    fun localBase(): String? = toBase(host)
-    fun remoteBase(): String? = toBase(remoteHost)
+    val isConfigured: Boolean get() = host.isNotBlank()
+    /** Password actually sent to the controller ("" = no authentication). */
+    val effectivePassword: String get() = if (authEnabled) password else ""
 
-    private fun toBase(h: String): String? {
-        val t = h.trim().trimEnd('/')
+    fun baseUrl(): String? {
+        val t = host.trim().trimEnd('/')
         if (t.isEmpty()) return null
         if (t.startsWith("http://", true) || t.startsWith("https://", true)) return t
         return (if (useHttps) "https://" else "http://") + t
@@ -66,8 +68,9 @@ class SettingsRepository(private val context: Context) {
 
     private object K {
         val host = stringPreferencesKey("host")
-        val remoteHost = stringPreferencesKey("remote_host")
         val https = booleanPreferencesKey("https")
+        val auth = booleanPreferencesKey("auth_enabled")
+        val debug = booleanPreferencesKey("debug")
         val user = stringPreferencesKey("user")
         val pass = stringPreferencesKey("pass")
         val pulse = floatPreferencesKey("pulse_seconds")
@@ -87,8 +90,9 @@ class SettingsRepository(private val context: Context) {
         val d = AppSettings()
         AppSettings(
             host = p[K.host] ?: d.host,
-            remoteHost = p[K.remoteHost] ?: d.remoteHost,
             useHttps = p[K.https] ?: d.useHttps,
+            authEnabled = p[K.auth] ?: d.authEnabled,
+            debug = p[K.debug] ?: d.debug,
             username = p[K.user] ?: d.username,
             password = p[K.pass] ?: d.password,
             pulseSeconds = p[K.pulse] ?: d.pulseSeconds,
@@ -119,8 +123,9 @@ class SettingsRepository(private val context: Context) {
     suspend fun save(s: AppSettings) {
         context.dataStore.edit { p ->
             p[K.host] = s.host.trim()
-            p[K.remoteHost] = s.remoteHost.trim()
             p[K.https] = s.useHttps
+            p[K.auth] = s.authEnabled
+            p[K.debug] = s.debug
             p[K.user] = s.username.trim()
             p[K.pass] = s.password
             p[K.pulse] = s.pulseSeconds
@@ -134,6 +139,10 @@ class SettingsRepository(private val context: Context) {
                 p[K.onClosed(d.relay)] = d.sensorOnMeansClosed
             }
         }
+    }
+
+    suspend fun saveHost(host: String) {
+        context.dataStore.edit { it[K.host] = host }
     }
 
     suspend fun appendLog(entry: LogEntry) {

@@ -15,8 +15,10 @@ Each door press sends a **1-second pulse** (adjustable from 0.5 to 3 s):
 
 ```
 GET http://<controller>/state.xml?relay{N}State=2&pulseTime{N}=1
-Authorization: Basic admin:<password>
 ```
+
+A password is optional. When **Controller requires a password** is turned on in Settings,
+the app adds HTTP Basic authentication (`admin:<password>`).
 
 ## Features
 - Four large door buttons with **press-and-hold** to operate, so a door can't be opened
@@ -24,10 +26,10 @@ Authorization: Basic admin:<password>
 - Each button stays locked while its relay is pulsing, so a double-tap can't reverse a door.
 - Live status from `state.xml`. Optionally, if door-position switches are wired to the
   controller's inputs, each door shows **Open / Closed**.
-- A LAN address, plus an optional remote address that is tried automatically when you're
-  off-site. A door command is retried on the other address only when the first address
-  couldn't be reached at all, so it is never sent twice.
-- Activity log of every door operation, with time and success or failure.
+- **Finds the controller automatically.** On first launch the app checks every address on the
+  phone's Wi-Fi network, saves the controller it finds, and connects. No setup is needed.
+  You can also start a search with the **Find controller** button in Settings.
+- **Debug mode** (in Settings) shows the activity log and the controller's address on the main screen.
 - Optional app PIN (4–8 digits) that locks again after 5 minutes in the background.
 - Dark, high-contrast interface with Rogers Two Way Radio branding. Runs on Android 8.0 and
   later and targets Android 15.
@@ -48,13 +50,12 @@ Authorization: Basic admin:<password>
 3. Or plug in the phone with USB debugging on and press **Run**.
 
 ## First-time setup on the phone
-1. Open the app and tap **Settings** (the gear icon).
-2. Enter the controller's IP address, for example `192.168.1.50`. You can copy it from the old CBW app.
-3. The username is usually `admin`. Enter the controller's control password.
-4. Tap **Test connection**. It should report 4 relays.
-5. Rename the doors if you like, then tap **SAVE**.
+1. Connect the phone to the shop Wi-Fi and open the app. It searches for the controller and
+   connects by itself.
+2. If it can't find the controller, tap **Settings**, then either tap **Find controller** or type in the IP address.
+3. Rename the doors if you like, then tap **SAVE**.
 
-## Using the real Rogers logo
+## Using a logo
 The red radio-tower badge is a placeholder. To swap in the real logo:
 1. Save the logo as a square PNG, about 512×512, named `brand_logo.png`.
 2. Delete `app/src/main/res/drawable/brand_logo.xml`.
@@ -68,8 +69,7 @@ The brand colors are set at the top of `ui/theme/Theme.kt` (`BrandRed`, `BrandNa
 icon is in `res/drawable/ic_launcher_foreground.xml`, and its background color is in `res/values/colors.xml`.
 
 ## Notes
-- The ControlByWeb **cloud** login from the old app isn't included. This app connects to the
-  controller directly, on the LAN or through a forwarded port or DDNS name.
-- If you open the controller to the internet, enable HTTPS on it and turn on **Use HTTPS**.
-  Plain HTTP sends the password unencrypted.
+- The app connects to the controller directly on the shop network. Remote access and the
+  ControlByWeb cloud aren't used.
+- If the controller's IP address ever changes, open Settings, tap **Find controller**, pick the new address, and tap **SAVE**.
 - The PIN and password are stored in the app's private storage on the phone.

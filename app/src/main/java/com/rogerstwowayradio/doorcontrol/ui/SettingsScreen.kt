@@ -15,12 +15,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -43,7 +45,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rogerstwowayradio.doorcontrol.MainViewModel
+import com.rogerstwowayradio.doorcontrol.ScanState
 import com.rogerstwowayradio.doorcontrol.data.AppSettings
 import com.rogerstwowayradio.doorcontrol.data.DoorConfig
 import kotlinx.coroutines.launch
@@ -53,6 +57,7 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsScreen(vm: MainViewModel, initial: AppSettings, onBack: () -> Unit) {
     var s by remember { mutableStateOf(initial) }
+    val scan by vm.scan.collectAsStateWithLifecycle()
     var showPass by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
@@ -89,20 +94,47 @@ fun SettingsScreen(vm: MainViewModel, initial: AppSettings, onBack: () -> Unit) 
         ) {
             SectionLabel("Controller")
             Group {
+                // ---- automatic discovery ----
+                val running = scan is ScanState.Running
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        enabled = !running,
+                        onClick = { vm.scanNetwork(s.username, s.effectivePassword) },
+                    ) { Text(if (running) "Searching…" else "Find controller") }
+                    Spacer(Modifier.size(12.dp))
+                    Text(
+                        "Scans this phone's Wi-Fi network",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                when (val sc = scan) {
+                    is ScanState.Running -> LinearProgressIndicator(progress = { sc.progress }, modifier = Modifier.fillMaxWidth())
+                    is ScanState.Finished -> {
+                        Text(sc.message, style = MaterialTheme.typography.bodyMedium)
+                        sc.found.forEach { f ->
+                            val selected = s.host.trim() == f.address
+                            FilterChip(
+                                selected = selected,
+                                onClick = { s = s.copy(host = f.address); testResult = null },
+                                label = {
+                                    Text(
+                                        f.address + if (f.needsPassword) "  ·  needs password"
+                                        else "  ·  ${f.relays} relays",
+                                    )
+                                },
+                            )
+                        }
+                    }
+                    ScanState.Idle -> Unit
+                }
+
+                // ---- manual entry ----
                 OutlinedTextField(
                     value = s.host, onValueChange = { s = s.copy(host = it) },
-                    label = { Text("Shop address (LAN)") },
+                    label = { Text("Controller address") },
                     placeholder = { Text("192.168.1.50") },
-                    supportingText = { Text("IP or hostname, optional :port") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = s.remoteHost, onValueChange = { s = s.copy(remoteHost = it) },
-                    label = { Text("Remote address (optional)") },
-                    placeholder = { Text("doors.example.com:8080") },
-                    supportingText = { Text("Tried automatically when the LAN address can't be reached") },
+                    supportingText = { Text("Filled in automatically by Find, or type an IP (optional :port)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth(),
@@ -110,24 +142,31 @@ fun SettingsScreen(vm: MainViewModel, initial: AppSettings, onBack: () -> Unit) 
                 SwitchRow("Use HTTPS", "Only if the controller has HTTPS enabled", s.useHttps) {
                     s = s.copy(useHttps = it)
                 }
-                OutlinedTextField(
-                    value = s.username, onValueChange = { s = s.copy(username = it) },
-                    label = { Text("Username") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = s.password, onValueChange = { s = s.copy(password = it) },
-                    label = { Text("Control password") }, singleLine = true,
-                    visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    trailingIcon = {
-                        TextButton(onClick = { showPass = !showPass }) { Text(if (showPass) "Hide" else "Show") }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                SwitchRow(
+                    "Controller requires a password",
+                    if (s.authEnabled) "Sent with every command" else "Off - the controller is open on the shop network",
+                    s.authEnabled,
+                ) { s = s.copy(authEnabled = it) }
+                if (s.authEnabled) {
+                    OutlinedTextField(
+                        value = s.username, onValueChange = { s = s.copy(username = it) },
+                        label = { Text("Username") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = s.password, onValueChange = { s = s.copy(password = it) },
+                        label = { Text("Control password") }, singleLine = true,
+                        visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        trailingIcon = {
+                            TextButton(onClick = { showPass = !showPass }) { Text(if (showPass) "Hide" else "Show") }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(
-                        enabled = !testing,
+                        enabled = !testing && s.host.isNotBlank(),
                         onClick = {
                             testing = true; testResult = null
                             scope.launch {
@@ -197,9 +236,18 @@ fun SettingsScreen(vm: MainViewModel, initial: AppSettings, onBack: () -> Unit) 
                 )
             }
 
+            SectionLabel("Troubleshooting")
+            Group {
+                SwitchRow(
+                    "Debug mode",
+                    "Shows the activity log and controller address on the main screen",
+                    s.debug,
+                ) { s = s.copy(debug = it) }
+            }
+
             Spacer(Modifier.size(24.dp))
             Text(
-                "Rogers Door Control 1.0 · for ControlByWeb relay controllers",
+                "Rogers Door Control 1.1 · for ControlByWeb relay controllers",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
