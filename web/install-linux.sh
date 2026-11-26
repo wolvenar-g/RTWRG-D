@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Installs the door control web app as a service that starts automatically on boot.
+# Installs (or updates) the door control web app as a service that starts automatically on boot.
+# Safe to re-run: config.json, devices.json and activity.log in /opt/rogers-doors are kept.
 # Usage:  sudo ./install-linux.sh
 set -euo pipefail
 if [ "$(id -u)" -ne 0 ]; then echo "Run with sudo: sudo ./install-linux.sh"; exit 1; fi
@@ -14,7 +15,8 @@ cp -r "$SRC/server.py" "$SRC/static" "$DEST/"
 chown -R rogersdoors:rogersdoors "$DEST"
 cp "$SRC/rogers-doors.service" /etc/systemd/system/rogers-doors.service
 systemctl daemon-reload
-systemctl enable --now rogers-doors
+systemctl enable rogers-doors >/dev/null 2>&1
+systemctl restart rogers-doors   # restart so an update takes effect immediately
 sleep 1
 systemctl --no-pager --lines=3 status rogers-doors || true
 
