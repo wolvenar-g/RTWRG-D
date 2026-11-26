@@ -1,5 +1,7 @@
 # Rogers Door Control
 
+> **iPhone users:** see [`web/`](web/README.md) for the web-app version, hosted on a shop PC.
+
 A dedicated garage-door app for **Rogers Two Way Radio (Bemidji, MN)**, replacing the
 general-purpose *CBW Mobile* app. It talks to the same ControlByWeb relay board, using the
 same commands the old app sent, so nothing on the controller needs to change.

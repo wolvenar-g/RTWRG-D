@@ -247,7 +247,7 @@ fun SettingsScreen(vm: MainViewModel, initial: AppSettings, onBack: () -> Unit) 
 
             Spacer(Modifier.size(24.dp))
             Text(
-                "Rogers Door Control 1.2 · for ControlByWeb relay controllers",
+                "Rogers Door Control 1.3 · for ControlByWeb relay controllers",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

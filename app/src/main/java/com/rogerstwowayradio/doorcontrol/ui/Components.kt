@@ -240,7 +240,12 @@ fun DoorCard(
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Text(
-                if (busy) "Operating…" else if (status == DoorStatus.OFFLINE) "Offline" else "${status.label} · $hint",
+                when {
+                    busy -> "Operating…"
+                    status == DoorStatus.OFFLINE -> "Offline"
+                    status == DoorStatus.READY -> hint
+                    else -> "${status.label} · $hint"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = if (busy) Amber else MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = if (busy) FontWeight.SemiBold else FontWeight.Normal,

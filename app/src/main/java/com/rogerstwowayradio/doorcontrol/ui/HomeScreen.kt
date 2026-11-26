@@ -77,7 +77,7 @@ fun HomeScreen(vm: MainViewModel, settings: AppSettings, onOpenSettings: () -> U
         containerColor = MaterialTheme.colorScheme.background,
     ) { pad ->
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 160.dp),
+            columns = GridCells.Adaptive(minSize = 148.dp), // 2 columns even on 360dp phones,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = 16.dp, end = 16.dp,

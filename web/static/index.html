@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0B0F14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Rogers Doors">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<title>Rogers Two Way · Door Control</title>
+<style>
+  :root {
+    --brand: #C8102E; --navy: #0F2742; --amber: #FFB300; --green: #2EBD6B; --muted: #5D6B7A;
+    --bg: #0B0F14; --surface: #151B23; --surface-hi: #1E2630; --text: #E8EDF3; --sub: #9AA7B6;
+    --outline: #3A4654; --error: #FF5A5F;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { padding: calc(env(safe-area-inset-top) + 8px) 16px calc(env(safe-area-inset-bottom) + 24px); }
+  .wrap { max-width: 760px; margin: 0 auto; }
+  button { font: inherit; color: inherit; }
+  .hidden { display: none !important; }
+
+  /* header */
+  header { display: flex; align-items: center; gap: 10px; padding: 8px 0 16px; }
+  .badge { width: 52px; height: 52px; flex: none; }
+  .titles { flex: 1; min-width: 0; }
+  .titles h1 { margin: 0; font-size: clamp(18px, 5.6vw, 22px); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .titles .loc { font-size: 13px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pill { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 13px; font-weight: 600;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: currentColor; }
+  .iconbtn { background: none; border: 0; width: 40px; height: 40px; border-radius: 50%; display: grid;
+    place-items: center; cursor: pointer; color: var(--text); flex: none; }
+  .iconbtn:active { background: var(--surface-hi); }
+  .iconbtn svg { width: 24px; height: 24px; }
+
+  /* cards */
+  .card { background: var(--surface-hi); border-radius: 20px; padding: 20px; margin-bottom: 12px; }
+  .card h2 { margin: 0 0 6px; font-size: 17px; }
+  .card p { margin: 0 0 14px; color: var(--sub); }
+  .progress { height: 4px; background: var(--outline); border-radius: 2px; overflow: hidden; }
+  .progress > div { height: 100%; width: 0; background: var(--brand); transition: width .2s; }
+  .btn { background: var(--brand); color: #fff; border: 0; border-radius: 20px; padding: 10px 20px;
+    font-weight: 600; cursor: pointer; }
+  .btn.outline { background: none; color: var(--text); border: 1px solid var(--outline); }
+  .btn:disabled { opacity: .5; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+
+  /* doors */
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  @media (min-width: 700px) { .grid { grid-template-columns: repeat(4, 1fr); } }
+  .door { position: relative; aspect-ratio: .95; border-radius: 24px; background: var(--surface);
+    border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); padding: 16px; overflow: hidden;
+    display: flex; flex-direction: column; align-items: center; cursor: pointer; user-select: none;
+    -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; --accent: var(--brand); }
+  .door.busy { border: 2px solid var(--amber); }
+  .door.disabled { cursor: default; }
+  .door .fill { position: absolute; left: 0; right: 0; bottom: 0; height: 0;
+    background: color-mix(in srgb, var(--accent) 30%, transparent); pointer-events: none; }
+  .door .top { width: 100%; display: flex; align-items: center; position: relative; }
+  .door .relay { flex: 1; font-size: 11px; font-weight: 600; letter-spacing: 1.2px; color: var(--sub); }
+  .door .sd { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+  .spin { width: 16px; height: 16px; border: 2px solid var(--amber); border-right-color: transparent;
+    border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .door .icon { flex: 1; display: grid; place-items: center; position: relative; }
+  .door .icon svg { width: 64px; height: 64px; }
+  .door .name { font-size: clamp(17px, 5vw, 22px); font-weight: 700; max-width: 100%; white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; position: relative; }
+  .door .hint { font-size: 12px; color: var(--sub); max-width: 100%; white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; position: relative; }
+  .door.busy .hint { color: var(--amber); font-weight: 600; }
+
+  /* debug log */
+  .label { font-size: 11px; font-weight: 600; letter-spacing: 1.2px; color: var(--sub); text-transform: uppercase;
+    margin: 24px 0 8px; display: flex; align-items: center; }
+  .label span { flex: 1; }
+  .textbtn { background: none; border: 0; color: var(--brand); font-weight: 600; cursor: pointer; padding: 6px 8px; }
+  .log { display: flex; gap: 12px; align-items: center; padding: 6px 0; }
+  .log .t { font-size: 12px; color: var(--sub); }
+
+  /* settings */
+  .topbar { display: flex; align-items: center; gap: 8px; padding: 4px 0 8px; }
+  .topbar h1 { flex: 1; margin: 0; font-size: 22px; }
+  .group { background: var(--surface-hi); border-radius: 20px; padding: 16px; display: grid; gap: 14px; }
+  .field label { display: block; font-size: 13px; color: var(--sub); margin-bottom: 4px; }
+  .field input { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--outline);
+    border-radius: 10px; padding: 12px; font: inherit; }
+  .field input:focus { outline: 2px solid var(--brand); border-color: transparent; }
+  .field small { display: block; color: var(--sub); font-size: 12px; margin-top: 4px; }
+  .switch { display: flex; align-items: center; gap: 12px; }
+  .switch .txt { flex: 1; } .switch .txt div:last-child { font-size: 12px; color: var(--sub); }
+  .toggle { appearance: none; width: 52px; height: 32px; border-radius: 16px; background: var(--outline);
+    position: relative; cursor: pointer; flex: none; transition: background .15s; }
+  .toggle::after { content: ""; position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%;
+    background: #fff; transition: left .15s; }
+  .toggle:checked { background: var(--brand); } .toggle:checked::after { left: 24px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { border: 1px solid var(--outline); background: none; border-radius: 8px; padding: 6px 12px; cursor: pointer; font-size: 14px; }
+  .chip.on { background: color-mix(in srgb, var(--brand) 30%, transparent); border-color: var(--brand); }
+  input[type=range] { width: 100%; accent-color: var(--brand); }
+  .note { font-size: 13px; color: var(--sub); }
+  #findResult:empty, #findChips:empty { display: none; }
+
+  /* lock */
+  #lock { min-height: 80vh; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+  #lock h1 { margin: 16px 0 4px; font-size: 24px; }
+  .pins { display: flex; gap: 14px; margin: 20px 0 28px; }
+  .pins i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--brand); }
+  .pins i.f { background: var(--brand); }
+  .pad { display: grid; grid-template-columns: repeat(3, 76px); gap: 16px; }
+  .pad button { width: 76px; height: 76px; border-radius: 50%; border: 0; background: var(--surface-hi);
+    font-size: 26px; cursor: pointer; }
+  .pad button.ghost { background: none; }
+
+  /* dialog + toast */
+  dialog { background: var(--surface-hi); color: var(--text); border: 0; border-radius: 24px; padding: 24px; max-width: 340px; }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+  dialog h2 { margin: 0 0 8px; font-size: 20px; } dialog p { color: var(--sub); margin: 0 0 20px; }
+  dialog .row { justify-content: flex-end; }
+  #toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 24px); transform: translateX(-50%);
+    background: #323A45; padding: 12px 18px; border-radius: 10px; max-width: 90vw; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- ===================== LOCK ===================== -->
+  <section id="lock" class="hidden">
+    <svg class="badge" style="width:84px;height:84px"><use href="#badge"/></svg>
+    <h1>Rogers Two Way</h1>
+    <div id="lockMsg" style="color:var(--sub)">Enter PIN to operate doors</div>
+    <div class="pins" id="pins"></div>
+    <div class="pad" id="pad"></div>
+  </section>
+
+  <!-- ===================== HOME ===================== -->
+  <section id="home" class="hidden">
+    <header>
+      <svg class="badge"><use href="#badge"/></svg>
+      <div class="titles">
+        <h1>Rogers Two Way</h1>
+        <div class="loc">Bemidji, MN · Door Control</div>
+        <div class="pill" id="pill"><span class="dot"></span><span id="pillText">Connecting…</span></div>
+      </div>
+      <button class="iconbtn" id="refreshBtn" aria-label="Refresh">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+      </button>
+      <button class="iconbtn" id="settingsBtn" aria-label="Settings">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19.14 12.94a7.07 7.07 0 0 0 0-1.88l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54A.5.5 0 0 0 13.9 2h-3.84a.5.5 0 0 0-.49.42l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.61.22L2.67 8.48a.5.5 0 0 0 .12.64l2.03 1.58a7.07 7.07 0 0 0 0 1.88l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.3.61.22l2.39-.96c.49.38 1.03.7 1.62.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .45-.18.49-.42l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.48 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
+      </button>
+    </header>
+
+    <div class="card hidden" id="searchCard">
+      <h2>Looking for the door controller…</h2>
+      <div class="progress"><div id="searchBar"></div></div>
+    </div>
+    <div class="card hidden" id="setupCard">
+      <h2>Door controller not found</h2>
+      <p id="setupReason"></p>
+      <div class="row">
+        <button class="btn" id="searchAgain">Search again</button>
+        <button class="btn outline" id="setupSettings">Settings</button>
+      </div>
+    </div>
+
+    <div class="grid" id="doors"></div>
+
+    <div id="debugArea" class="hidden">
+      <div class="label" style="margin-top:16px"><span id="debugHost"></span></div>
+      <div class="label"><span>Recent activity</span><button class="textbtn" id="clearLog">Clear</button></div>
+      <div id="log"></div>
+    </div>
+  </section>
+
+  <!-- ===================== SETTINGS ===================== -->
+  <section id="settings" class="hidden">
+    <div class="topbar">
+      <button class="iconbtn" id="backBtn" aria-label="Back">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
+      </button>
+      <h1>Settings</h1>
+      <button class="textbtn" id="saveBtn">SAVE</button>
+    </div>
+
+    <div class="label">Controller</div>
+    <div class="group">
+      <div class="row">
+        <button class="btn" id="findBtn">Find controller</button>
+        <span class="note">Scans the shop network</span>
+      </div>
+      <div class="progress hidden" id="findProg"><div id="findBar"></div></div>
+      <div id="findResult" class="note"></div>
+      <div class="chips" id="findChips"></div>
+      <div class="field">
+        <label for="host">Controller address</label>
+        <input id="host" inputmode="url" autocomplete="off" placeholder="192.168.1.50">
+        <small>Filled in automatically by Find, or type an IP (optional :port)</small>
+      </div>
+      <div class="switch"><div class="txt"><div>Use HTTPS</div><div>Only if the controller has HTTPS enabled</div></div>
+        <input type="checkbox" class="toggle" id="useHttps"></div>
+      <div class="switch"><div class="txt"><div>Controller requires a password</div><div id="authNote"></div></div>
+        <input type="checkbox" class="toggle" id="authEnabled"></div>
+      <div id="authFields" class="hidden" style="display:grid;gap:14px">
+        <div class="field"><label for="username">Username</label><input id="username" autocomplete="off"></div>
+        <div class="field"><label for="password">Control password</label>
+          <input id="password" type="password" autocomplete="new-password"><small id="pwNote"></small></div>
+      </div>
+    </div>
+
+    <div class="label">Doors</div>
+    <div id="doorEditors" style="display:grid;gap:10px"></div>
+
+    <div class="label">Operation</div>
+    <div class="group">
+      <div><div id="pulseLabel"></div><input type="range" id="pulse" min="0.5" max="3" step="0.5">
+        <div class="note">The original setup used 1 second. Only change this if a door opener needs a longer press.</div></div>
+      <div class="switch"><div class="txt"><div>Press and hold to operate</div><div id="holdNote"></div></div>
+        <input type="checkbox" class="toggle" id="hold"></div>
+    </div>
+
+    <div class="label">Security</div>
+    <div class="group">
+      <div class="field"><label for="pin">Access PIN (optional)</label>
+        <input id="pin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password">
+        <small id="pinNote"></small></div>
+    </div>
+
+    <div class="label">Troubleshooting</div>
+    <div class="group">
+      <div class="switch"><div class="txt"><div>Debug mode</div><div>Shows the activity log and controller address on the main screen</div></div>
+        <input type="checkbox" class="toggle" id="debug"></div>
+    </div>
+    <p class="note" style="margin-top:24px">Rogers Door Control web 1.0 · for ControlByWeb relay controllers.
+      Settings are saved on the door-control PC and shared by every phone.</p>
+  </section>
+</div>
+
+<dialog id="confirm">
+  <h2 id="cTitle"></h2>
+  <p id="cText"></p>
+  <div class="row">
+    <button class="textbtn" id="cCancel">Cancel</button>
+    <button class="btn" id="cOk">Operate</button>
+  </div>
+</dialog>
+<div id="toast"></div>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="badge" viewBox="0 0 108 108">
+    <circle cx="54" cy="54" r="48" fill="#C8102E"/>
+    <g stroke="#fff" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <path stroke-width="4.5" d="M54 32L40 86M54 32L68 86M47.8 56L60.2 56M43.6 72L64.4 72M47.8 56L64.4 72M60.2 56L43.6 72"/>
+      <path stroke-width="4" d="M62.5 20A12 12 0 0 1 62.5 37M45.5 20A12 12 0 0 0 45.5 37M68.1 14.4A20 20 0 0 1 68.1 42.6M39.9 14.4A20 20 0 0 0 39.9 42.6"/>
+    </g>
+    <circle cx="54" cy="28.5" r="4.5" fill="#fff"/>
+  </symbol>
+</svg>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const HOLD_MS = 700;
+const COLORS = { ready: "var(--brand)", open: "var(--amber)", closed: "var(--green)",
+                 active: "var(--amber)", offline: "var(--muted)", busy: "var(--amber)" };
+const LABELS = { ready: "Ready", open: "Open", closed: "Closed", active: "Relay active", offline: "Offline" };
+let state = null, view = "home", pollTimer = null, settingsData = null;
+
+// ------------------------------------------------------------------ api
+async function api(path, opts = {}) {
+  const r = await fetch(path, { credentials: "same-origin", cache: "no-store", ...opts,
+    headers: opts.body ? { "Content-Type": "application/json" } : {} });
+  let body = {};
+  try { body = await r.json(); } catch (_) {}
+  if (r.status === 401 && body.locked) { showLock(); throw new Error("locked"); }
+  if (!r.ok) throw new Error(body.error || ("HTTP " + r.status));
+  return body;
+}
+const post = (path, data) => api(path, { method: "POST", body: JSON.stringify(data || {}) });
+
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 3500);
+}
+
+function show(id) {
+  for (const s of ["lock", "home", "settings"]) $(s).classList.toggle("hidden", s !== id);
+  view = id;
+}
+
+// ------------------------------------------------------------------ lock screen
+let pinLen = 4, entered = "";
+async function showLock() {
+  const info = await fetch("/api/lock").then(r => r.json()).catch(() => ({ pinLength: 4 }));
+  pinLen = info.pinLength || 4; entered = "";
+  drawPins(); show("lock"); stopPolling();
+}
+function drawPins() {
+  $("pins").innerHTML = Array.from({ length: pinLen }, (_, i) => `<i class="${i < entered.length ? "f" : ""}"></i>`).join("");
+}
+function buildPad() {
+  const keys = ["1","2","3","4","5","6","7","8","9","","0","⌫"];
+  $("pad").innerHTML = keys.map(k => k === "" ? "<span></span>" :
+    `<button class="${k === "⌫" ? "ghost" : ""}" data-k="${k}">${k}</button>`).join("");
+  $("pad").addEventListener("click", async (e) => {
+    const k = e.target.dataset && e.target.dataset.k; if (!k) return;
+    if (k === "⌫") { entered = entered.slice(0, -1); drawPins(); return; }
+    if (entered.length >= pinLen) return;
+    entered += k; drawPins(); $("lockMsg").textContent = "Enter PIN to operate doors"; $("lockMsg").style.color = "var(--sub)";
+    if (entered.length === pinLen) {
+      try { await post("/api/unlock", { pin: entered }); show("home"); startPolling(); }
+      catch (_) { entered = ""; drawPins(); $("lockMsg").textContent = "Wrong PIN, try again"; $("lockMsg").style.color = "var(--error)"; }
+    }
+  });
+}
+
+// ------------------------------------------------------------------ home
+function startPolling() { stopPolling(); tick(); pollTimer = setInterval(tick, 2000); }
+function stopPolling() { clearInterval(pollTimer); pollTimer = null; }
+
+async function tick() {
+  try { state = await api("/api/state"); renderHome(); }
+  catch (e) { if (e.message !== "locked") setPill("var(--error)", "Can't reach door-control PC"); }
+  if (state && state.debug && view === "home") loadLog();
+}
+
+function setPill(color, text) { $("pill").style.color = color; $("pillText").textContent = text; }
+
+function renderHome() {
+  const s = state;
+  const searching = !s.configured && s.scan.running;
+  if (s.online) setPill("var(--green)", "Online");
+  else if (searching) setPill("var(--amber)", "Searching for controller…");
+  else if (!s.configured) setPill("var(--muted)", "Not set up");
+  else if (s.reason === "Connecting" || s.reason === "Starting") setPill("var(--amber)", "Connecting…");
+  else setPill("var(--error)", "Offline · " + s.reason);
+
+  $("searchCard").classList.toggle("hidden", !searching);
+  $("searchBar").style.width = Math.round((s.scan.progress || 0) * 100) + "%";
+  $("setupCard").classList.toggle("hidden", s.configured || searching);
+  if (!s.configured && !searching) {
+    const pw = (s.scan.found || []).find(f => f.needsPassword);
+    $("setupReason").textContent = pw ? `A controller at ${pw.address} needs a password. Enter it in Settings.`
+      : (s.scan.message || "Make sure the door-control PC is on the shop network.");
+  }
+
+  const grid = $("doors");
+  const want = s.doors.map(d => d.relay).join(",");
+  if (grid.dataset.relays !== want) { grid.innerHTML = ""; grid.dataset.relays = want; s.doors.forEach(d => grid.appendChild(makeDoor(d))); }
+  s.doors.forEach(d => updateDoor(grid.querySelector(`[data-relay="${d.relay}"]`), d));
+
+  $("debugArea").classList.toggle("hidden", !s.debug);
+  if (s.debug) $("debugHost").textContent = "DEBUG · controller " + (s.host || "(none)");
+}
+
+const GARAGE = (open) => `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="4.5">
+  <path d="M4 27L32 6l28 21"/><path d="M10 26v33M54 26v33"/>
+  ${(open ? [36] : [36, 43, 50, 57]).map(y => `<path stroke-width="3.6" d="M19 ${y-2}h26"/>`).join("")}</svg>`;
+
+function makeDoor(d) {
+  const el = document.createElement("div");
+  el.className = "door"; el.dataset.relay = d.relay; el.setAttribute("role", "button"); el.tabIndex = 0;
+  el.innerHTML = `<div class="fill"></div>
+    <div class="top"><div class="relay">RELAY ${d.relay}</div><div class="ind"></div></div>
+    <div class="icon"></div><div class="name"></div><div class="hint"></div>`;
+  attachHold(el);
+  el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); askConfirm(el._door); } });
+  el.addEventListener("contextmenu", (e) => e.preventDefault());
+  return el;
+}
+
+function updateDoor(el, d) {
+  el._door = d;
+  const status = d.busy ? "busy" : d.status;
+  el.style.setProperty("--accent", COLORS[status]);
+  el.classList.toggle("busy", d.busy);
+  el.classList.toggle("disabled", d.busy || d.status === "offline");
+  el.querySelector(".ind").innerHTML = d.busy ? '<div class="spin"></div>' : '<div class="sd"></div>';
+  const iconKey = d.status === "open" ? "open" : "closed";
+  const icon = el.querySelector(".icon");
+  if (icon.dataset.k !== iconKey) { icon.innerHTML = GARAGE(iconKey === "open"); icon.dataset.k = iconKey; }
+  icon.style.color = COLORS[status];
+  el.querySelector(".name").textContent = d.name;
+  const hint = state.holdToActivate ? "Hold to operate" : "Tap to operate";
+  el.querySelector(".hint").textContent = d.busy ? "Operating…" : d.status === "offline" ? "Offline" : d.status === "ready" ? hint : `${LABELS[d.status]} · ${hint}`;
+  el.setAttribute("aria-label", `${d.name}, ${LABELS[d.status]}. ${hint}`);
+}
+
+function attachHold(el) {
+  let raf = 0, start = 0, fired = false;
+  const fill = el.querySelector(".fill");
+  const usable = () => el._door && !el._door.busy && el._door.status !== "offline";
+  const reset = (animate) => { cancelAnimationFrame(raf); fill.style.transition = animate ? "height .25s" : "none"; fill.style.height = "0"; };
+
+  el.addEventListener("pointerdown", (e) => {
+    if (!usable()) return;
+    if (!state.holdToActivate) return;          // tap mode handled on click
+    e.preventDefault(); el.setPointerCapture(e.pointerId);
+    fired = false; start = performance.now(); fill.style.transition = "none";
+    const step = (now) => {
+      const p = Math.min(1, (now - start) / HOLD_MS);
+      fill.style.height = (p * 100) + "%";
+      if (p < 1) { raf = requestAnimationFrame(step); return; }
+      fired = true; if (navigator.vibrate) navigator.vibrate(40);
+      operate(el._door);
+      setTimeout(() => reset(true), 250);
+    };
+    raf = requestAnimationFrame(step);
+  });
+  const end = () => { if (!fired) reset(true); };
+  el.addEventListener("pointerup", end);
+  el.addEventListener("pointercancel", end);
+  el.addEventListener("lostpointercapture", end);
+  el.addEventListener("click", () => { if (!state.holdToActivate && usable()) askConfirm(el._door); });
+}
+
+function askConfirm(d) {
+  if (!d || d.busy || d.status === "offline") return;
+  $("cTitle").textContent = `Operate ${d.name}?`;
+  const s = state.pulseSeconds;
+  $("cText").textContent = `This pulses relay ${d.relay} for ${s} second${s === 1 ? "" : "s"}. Make sure the doorway is clear.`;
+  $("cOk").onclick = () => { $("confirm").close(); operate(d); };
+  $("confirm").showModal();
+}
+$("cCancel").onclick = () => $("confirm").close();
+
+async function operate(d) {
+  d.busy = true; updateDoor(document.querySelector(`[data-relay="${d.relay}"]`), d);
+  try { await post(`/api/doors/${d.relay}/operate`); }
+  catch (e) { if (e.message !== "locked") toast(e.message); }
+  tick();
+}
+
+async function loadLog() {
+  try {
+    const items = await api("/api/log");
+    $("log").innerHTML = items.length ? items.slice(0, 20).map(i => `<div class="log">
+        <span class="dot" style="color:${i.ok ? "var(--green)" : "var(--error)"}"></span>
+        <div><div>${esc(i.text)}</div><div class="t">${new Date(i.t * 1000).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" })}</div></div></div>`).join("")
+      : '<div class="note">No door activity yet.</div>';
+  } catch (_) {}
+}
+const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+$("refreshBtn").onclick = tick;
+$("settingsBtn").onclick = $("setupSettings").onclick = openSettings;
+$("searchAgain").onclick = async () => { await post("/api/scan", { apply: true }); tick(); };
+$("clearLog").onclick = async () => { await post("/api/log/clear"); loadLog(); };
+
+// ------------------------------------------------------------------ settings
+async function openSettings() {
+  try { settingsData = await api("/api/settings"); } catch (e) { if (e.message !== "locked") toast(e.message); return; }
+  const c = settingsData;
+  $("host").value = c.host; $("useHttps").checked = c.useHttps; $("authEnabled").checked = c.authEnabled;
+  $("username").value = c.username; $("password").value = "";
+  $("pwNote").textContent = c.passwordSet ? "A password is saved. Leave blank to keep it." : "";
+  $("pulse").value = c.pulseSeconds; $("hold").checked = c.holdToActivate; $("debug").checked = c.debug;
+  $("pin").value = ""; $("pinNote").textContent = c.pinSet ? "A PIN is set. Leave blank to keep it, or type 0 to remove it." : "4–8 digits. Leave blank for no lock.";
+  $("findResult").textContent = ""; $("findChips").innerHTML = "";
+  $("doorEditors").innerHTML = "";
+  c.doors.forEach(d => $("doorEditors").appendChild(doorEditor(d)));
+  syncSettingsUi(); show("settings"); window.scrollTo(0, 0);
+}
+
+function doorEditor(d) {
+  const g = document.createElement("div"); g.className = "group"; g.dataset.relay = d.relay;
+  g.innerHTML = `
+    <div class="switch"><div class="txt"><div style="font-weight:600">Relay ${d.relay}</div></div>
+      <span class="note">Show</span><input type="checkbox" class="toggle" data-f="enabled" ${d.enabled ? "checked" : ""}></div>
+    <div class="field"><label>Door name</label><input data-f="name" maxlength="24" value="${esc(d.name)}"></div>
+    <div><div class="note" style="margin-bottom:6px">Open/closed sensor (controller input #)</div>
+      <div class="chips" data-f="sensor">${[0,1,2,3,4].map(n => `<button class="chip ${d.sensorInput === n ? "on" : ""}" data-v="${n}">${n ? n : "None"}</button>`).join("")}</div></div>
+    <div class="row sensorMode ${d.sensorInput ? "" : "hidden"}"><span class="note">Input ON means</span>
+      <div class="chips" data-f="mode"><button class="chip ${d.sensorOnMeansClosed ? "on" : ""}" data-v="1">Closed</button>
+      <button class="chip ${d.sensorOnMeansClosed ? "" : "on"}" data-v="0">Open</button></div></div>`;
+  g.querySelectorAll(".chips").forEach(ch => ch.addEventListener("click", (e) => {
+    const b = e.target.closest(".chip"); if (!b) return;
+    ch.querySelectorAll(".chip").forEach(x => x.classList.toggle("on", x === b));
+    if (ch.dataset.f === "sensor") g.querySelector(".sensorMode").classList.toggle("hidden", b.dataset.v === "0");
+  }));
+  return g;
+}
+
+function syncSettingsUi() {
+  const auth = $("authEnabled").checked;
+  $("authFields").classList.toggle("hidden", !auth);
+  $("authNote").textContent = auth ? "Sent with every command" : "Off - the controller is open on the shop network";
+  const p = parseFloat($("pulse").value);
+  $("pulseLabel").textContent = `Relay pulse: ${p} second${p === 1 ? "" : "s"}`;
+  $("holdNote").textContent = $("hold").checked ? "Prevents pocket presses. Turn off to tap + confirm instead." : "Tap a door, then confirm.";
+}
+["authEnabled", "pulse", "hold"].forEach(id => $(id).addEventListener("input", syncSettingsUi));
+
+$("findBtn").onclick = async () => {
+  $("findBtn").disabled = true; $("findBtn").textContent = "Searching…";
+  $("findProg").classList.remove("hidden"); $("findChips").innerHTML = ""; $("findResult").textContent = "";
+  try { await post("/api/scan", { apply: false }); } catch (e) { toast(e.message); }
+  const h = setInterval(async () => {
+    let s; try { s = await api("/api/state"); } catch (_) { return; }
+    $("findBar").style.width = Math.round((s.scan.progress || 0) * 100) + "%";
+    if (s.scan.running) return;
+    clearInterval(h);
+    $("findBtn").disabled = false; $("findBtn").textContent = "Find controller"; $("findProg").classList.add("hidden");
+    $("findResult").textContent = s.scan.message;
+    $("findChips").innerHTML = s.scan.found.map(f => `<button class="chip ${$("host").value.trim() === f.address ? "on" : ""}" data-a="${f.address}">
+      ${f.address} · ${f.needsPassword ? "needs password" : f.relays + " relays"}</button>`).join("");
+  }, 600);
+};
+$("findChips").addEventListener("click", (e) => {
+  const b = e.target.closest(".chip"); if (!b) return;
+  $("host").value = b.dataset.a;
+  $("findChips").querySelectorAll(".chip").forEach(x => x.classList.toggle("on", x === b));
+});
+
+$("saveBtn").onclick = async () => {
+  const pin = $("pin").value.trim();
+  if (pin && pin !== "0" && !/^\d{4,8}$/.test(pin)) { toast("PIN must be 4–8 digits"); return; }
+  const doors = [...$("doorEditors").children].map(g => ({
+    relay: +g.dataset.relay,
+    enabled: g.querySelector('[data-f="enabled"]').checked,
+    name: g.querySelector('[data-f="name"]').value,
+    sensorInput: +g.querySelector('[data-f="sensor"] .on').dataset.v,
+    sensorOnMeansClosed: g.querySelector('[data-f="mode"] .on').dataset.v === "1",
+  }));
+  const body = {
+    host: $("host").value, useHttps: $("useHttps").checked, authEnabled: $("authEnabled").checked,
+    username: $("username").value, pulseSeconds: parseFloat($("pulse").value),
+    holdToActivate: $("hold").checked, debug: $("debug").checked, doors,
+  };
+  if ($("password").value) body.password = $("password").value;
+  if (pin === "0") body.pin = ""; else if (pin) body.pin = pin;
+  try { await post("/api/settings", body); toast("Saved"); closeSettings(); }
+  catch (e) { toast(e.message); }
+};
+function closeSettings() { show("home"); tick(); }
+$("backBtn").onclick = closeSettings;
+
+// ------------------------------------------------------------------ start
+buildPad();
+(async () => {
+  const info = await fetch("/api/lock").then(r => r.json()).catch(() => null);
+  if (info && info.pinRequired && !info.unlocked) { showLock(); return; }
+  show("home"); startPolling();
+})();
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) stopPolling(); else if (view !== "lock") startPolling();
+});
+if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
+</script>
+</body>
+</html>
