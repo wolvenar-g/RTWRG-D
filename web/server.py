@@ -16,6 +16,7 @@ Only Python 3.8+ standard library is used - nothing to install.
 import argparse
 import base64
 import concurrent.futures
+import hashlib
 import ipaddress
 import json
 import os
@@ -34,6 +35,7 @@ HERE = Path(__file__).resolve().parent
 STATIC = HERE / "static"
 CONFIG_PATH = Path(os.environ.get("DOOR_CONFIG", HERE / "config.json"))
 LOG_PATH = Path(os.environ.get("DOOR_LOG", HERE / "activity.log"))
+DEVICES_PATH = Path(os.environ.get("DOOR_DEVICES", HERE / "devices.json"))
 
 DEFAULT_CONFIG = {
     "host": "",                 # controller IP, e.g. 192.168.1.50 (optional :port)
@@ -44,7 +46,7 @@ DEFAULT_CONFIG = {
     "pulseSeconds": 1.0,
     "holdToActivate": True,
     "debug": False,
-    "pin": "",                  # optional access PIN for the web app ("" = none)
+    "pin": "",                  # shop passcode, asked once per phone ("" = no passcode)
     "doors": [
         {"relay": 1, "name": "Door 1", "enabled": True, "sensorInput": 0, "sensorOnMeansClosed": True},
         {"relay": 2, "name": "Door 2", "enabled": True, "sensorInput": 0, "sensorOnMeansClosed": True},
@@ -55,7 +57,10 @@ DEFAULT_CONFIG = {
 
 TAG = re.compile(r"<(relay|input)(\d+)(?:state)?>\s*([0-9.]+)\s*</", re.IGNORECASE)
 POLL_SECONDS = 2.0
-SESSION_COOKIE = "rtw_session"
+SESSION_COOKIE = "rtw_device"
+COOKIE_MAX_AGE = 400 * 24 * 3600     # browsers cap cookies at ~400 days, so it's renewed on use
+RENEW_EVERY = 24 * 3600              # re-send the cookie at most once a day per phone
+MAX_FAILS, FAIL_WINDOW = 5, 15 * 60  # 5 wrong passcodes -> 15 minute lockout for that address
 
 lock = threading.RLock()
 
@@ -96,6 +101,55 @@ def base_url(cfg):
     if h.lower().startswith(("http://", "https://")):
         return h
     return ("https://" if cfg["useHttps"] else "http://") + h
+
+
+# ---------------------------------------------------------------------------- trusted phones
+
+def _load_devices():
+    try:
+        d = json.loads(DEVICES_PATH.read_text())
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+DEVICES = _load_devices()   # sha256(token) -> {name, created, lastSeen, renewed, ip}
+FAILS = {}                  # ip -> [count, first_failure_time]
+
+
+def save_devices():
+    tmp = DEVICES_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(DEVICES, indent=2))
+    os.replace(tmp, DEVICES_PATH)
+    try:
+        os.chmod(DEVICES_PATH, 0o600)
+    except OSError:
+        pass
+
+
+def token_hash(tok):
+    return hashlib.sha256(tok.encode()).hexdigest()
+
+
+def guess_device_name(ua):
+    ua = ua or ""
+    kind = ("iPhone" if "iPhone" in ua else "iPad" if "iPad" in ua else "Android phone" if "Android" in ua
+            else "Mac" if "Macintosh" in ua else "Windows PC" if "Windows" in ua else "Linux PC" if "Linux" in ua
+            else "Device")
+    return kind
+
+
+def new_device(name, ip):
+    tok = secrets.token_urlsafe(32)
+    now = time.time()
+    with lock:
+        DEVICES[token_hash(tok)] = {"name": name[:40], "created": now, "lastSeen": now, "renewed": now, "ip": ip}
+        save_devices()
+    return tok
+
+
+def cookie_header(tok):
+    return f"{SESSION_COOKIE}={tok}; Path=/; Max-Age={COOKIE_MAX_AGE}; HttpOnly; SameSite=Lax"
 
 
 # ---------------------------------------------------------------------------- activity log
@@ -185,7 +239,7 @@ def poller():
         time.sleep(POLL_SECONDS)
 
 
-def operate(relay):
+def operate(relay, who):
     with lock:
         cfg = json.loads(json.dumps(CONFIG))
         door = next((d for d in cfg["doors"] if d["relay"] == relay), None)
@@ -204,11 +258,11 @@ def operate(relay):
         relays, inputs = controller_get(f"{url}/state.xml?relay{relay}State=2&pulseTime{relay}={t}", cfg)
         with lock:
             STATE.update(online=True, reason="", relays=relays, inputs=inputs, updated=time.time())
-        add_log(True, f'{door["name"]} operated')
+        add_log(True, f'{door["name"]} operated by {who}')
     except ControllerError as e:
         with lock:
             BUSY.discard(relay)
-        add_log(False, f'{door["name"]} FAILED: {e}')
+        add_log(False, f'{door["name"]} FAILED ({who}): {e}')
         return HTTPStatus.BAD_GATEWAY, {"error": f'{door["name"]}: {e}'}
 
     # Keep the door locked out while the relay pulses so a second press can't reverse it.
@@ -294,7 +348,6 @@ def start_scan(auto_apply=False):
 
 # ---------------------------------------------------------------------------- web server
 
-SESSIONS = set()
 MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
         ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
         ".webmanifest": "application/manifest+json", ".json": "application/json"}
@@ -358,7 +411,7 @@ def apply_settings(data):
             if pin == "" or (pin.isdigit() and 4 <= len(pin) <= 8):
                 c["pin"] = pin
             else:
-                return "PIN must be 4-8 digits"
+                return "Passcode must be 4-8 digits"
         for nd in data.get("doors", []) if isinstance(data.get("doors"), list) else []:
             d = next((x for x in c["doors"] if x["relay"] == nd.get("relay")), None)
             if not d:
@@ -391,6 +444,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         for k, v in (extra_headers or {}).items():
             self.send_header(k, v)
+        if getattr(self, "_renew_cookie", None) and "Set-Cookie" not in (extra_headers or {}):
+            self.send_header("Set-Cookie", cookie_header(self._renew_cookie))
         self.end_headers()
         self.wfile.write(body)
 
@@ -403,24 +458,74 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return {}
 
-    def session_ok(self):
-        if not CONFIG["pin"]:
-            return True
-        cookies = self.headers.get("Cookie", "")
-        for part in cookies.split(";"):
+    # -- trusted-phone checks
+    def client_ip(self):
+        return self.client_address[0]
+
+    def current_device(self):
+        """Returns (hash, record) for this phone's cookie, or (None, None)."""
+        for part in self.headers.get("Cookie", "").split(";"):
             k, _, v = part.strip().partition("=")
-            if k == SESSION_COOKIE and v in SESSIONS:
-                return True
-        return False
+            if k == SESSION_COOKIE and v:
+                h = token_hash(v)
+                with lock:
+                    rec = DEVICES.get(h)
+                if rec:
+                    return h, rec, v
+        return None, None, None
+
+    def who(self):
+        _, rec, _ = self.current_device()
+        return rec["name"] if rec else self.client_ip()
 
     def guard(self):
-        if self.session_ok():
+        if not CONFIG["pin"]:
             return True
-        self.send_json(HTTPStatus.UNAUTHORIZED, {"error": "locked", "locked": True})
-        return False
+        h, rec, tok = self.current_device()
+        if not rec:
+            self.send_json(HTTPStatus.UNAUTHORIZED, {"error": "locked", "locked": True})
+            return False
+        now = time.time()
+        with lock:
+            dirty = now - rec.get("lastSeen", 0) > 600
+            rec["lastSeen"], rec["ip"] = now, self.client_ip()
+            if now - rec.get("renewed", 0) > RENEW_EVERY:
+                rec["renewed"] = now
+                self._renew_cookie = tok      # sliding expiry: phone stays trusted while it's used
+                dirty = True
+            if dirty:
+                save_devices()
+        return True
+
+    def too_many_fails(self):
+        with lock:
+            n, first = FAILS.get(self.client_ip(), (0, 0))
+            if time.time() - first > FAIL_WINDOW:
+                FAILS.pop(self.client_ip(), None)
+                return False
+            return n >= MAX_FAILS
+
+    def note_fail(self):
+        with lock:
+            n, first = FAILS.get(self.client_ip(), (0, 0))
+            if time.time() - first > FAIL_WINDOW:
+                n, first = 0, time.time()
+            FAILS[self.client_ip()] = (n + 1, first)
+
+    def devices_view(self):
+        cur, _, _ = self.current_device()
+        with lock:
+            items = [{"id": h[:16], "name": r["name"], "created": r["created"], "lastSeen": r["lastSeen"],
+                      "current": h == cur} for h, r in DEVICES.items()]
+        return sorted(items, key=lambda d: -d["lastSeen"])
+
+    def find_device(self, short_id):
+        with lock:
+            return next((h for h in DEVICES if h[:16] == str(short_id)), None)
 
     # -- routes
     def do_GET(self):
+        self._renew_cookie = None
         path = self.path.split("?", 1)[0]
         if path == "/api/state":
             if self.guard():
@@ -431,35 +536,80 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/log":
             if self.guard():
                 self.send_json(200, read_log())
+        elif path == "/api/devices":
+            if self.guard():
+                self.send_json(200, self.devices_view())
         elif path == "/api/lock":
+            _, rec, _ = self.current_device()
             self.send_json(200, {"pinRequired": bool(CONFIG["pin"]), "pinLength": len(CONFIG["pin"]),
-                                 "unlocked": self.session_ok()})
+                                 "unlocked": not CONFIG["pin"] or bool(rec),
+                                 "suggestedName": guess_device_name(self.headers.get("User-Agent"))})
         else:
             self.serve_static(path)
 
     def do_POST(self):
+        self._renew_cookie = None
         path = self.path.split("?", 1)[0]
         m = re.fullmatch(r"/api/doors/(\d)/operate", path)
         if path == "/api/unlock":
-            pin = str(self.read_json().get("pin", ""))
+            data = self.read_json()
+            if self.too_many_fails():
+                self.send_json(HTTPStatus.TOO_MANY_REQUESTS, {"error": "Too many wrong tries. Wait 15 minutes."})
+                return
+            pin = str(data.get("pin", ""))
             if CONFIG["pin"] and secrets.compare_digest(pin, CONFIG["pin"]):
-                tok = secrets.token_urlsafe(24)
-                SESSIONS.add(tok)
-                cookie = f"{SESSION_COOKIE}={tok}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict"
-                self.send_json(200, {"ok": True}, {"Set-Cookie": cookie})
+                with lock:
+                    FAILS.pop(self.client_ip(), None)
+                name = str(data.get("name") or "").strip() or guess_device_name(self.headers.get("User-Agent"))
+                tok = new_device(name, self.client_ip())
+                add_log(True, f"New phone trusted: {name}")
+                self.send_json(200, {"ok": True}, {"Set-Cookie": cookie_header(tok)})
             else:
+                self.note_fail()
+                add_log(False, f"Wrong passcode from {self.client_ip()}")
                 time.sleep(1.0)  # slow down guessing
-                self.send_json(HTTPStatus.FORBIDDEN, {"error": "Wrong PIN"})
+                self.send_json(HTTPStatus.FORBIDDEN, {"error": "Wrong passcode"})
         elif not self.guard():
             return
         elif m:
-            code, body = operate(int(m.group(1)))
+            code, body = operate(int(m.group(1)), self.who())
             self.send_json(code, body)
         elif path == "/api/settings":
+            had_pin = bool(CONFIG["pin"])
             err = apply_settings(self.read_json())
-            self.send_json(400 if err else 200, {"error": err} if err else settings_view())
+            extra = {}
+            if not err and CONFIG["pin"] and not had_pin and not self.current_device()[1]:
+                # Turning the passcode on: trust the phone that set it, so it isn't locked out.
+                tok = new_device(guess_device_name(self.headers.get("User-Agent")) + " (set passcode)", self.client_ip())
+                extra["Set-Cookie"] = cookie_header(tok)
+            self.send_json(400 if err else 200, {"error": err} if err else settings_view(), extra)
             if not err and not CONFIG["host"]:
                 start_scan(auto_apply=True)
+        elif path == "/api/devices/remove":
+            h = self.find_device(self.read_json().get("id"))
+            with lock:
+                rec = DEVICES.pop(h, None) if h else None
+                save_devices()
+            if rec:
+                add_log(True, f'Phone removed: {rec["name"]}')
+            self.send_json(200, self.devices_view())
+        elif path == "/api/devices/rename":
+            data = self.read_json()
+            h = self.find_device(data.get("id"))
+            name = str(data.get("name") or "").strip()[:40]
+            if h and name:
+                with lock:
+                    DEVICES[h]["name"] = name
+                    save_devices()
+            self.send_json(200, self.devices_view())
+        elif path == "/api/devices/remove-others":
+            cur, _, _ = self.current_device()
+            with lock:
+                for h in [h for h in DEVICES if h != cur]:
+                    DEVICES.pop(h)
+                save_devices()
+            add_log(True, "All other phones removed")
+            self.send_json(200, self.devices_view())
         elif path == "/api/scan":
             start_scan(auto_apply=bool(self.read_json().get("apply")))
             self.send_json(202, {"ok": True})

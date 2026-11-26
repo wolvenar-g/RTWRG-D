@@ -53,11 +53,27 @@ the page shows **Search again** and **Settings** buttons.
 opens it in a Chrome window rather than full-screen. The native Android app is still the best
 option on Android phones.
 
-## Security notes
-- Anyone on the shop Wi-Fi who knows the address can open the page. Set an **Access PIN** in
-  Settings to require a PIN on each phone. Each phone is remembered after it enters the PIN once.
-- To remove a saved PIN, type `0` in the PIN box and save.
-- Don't forward port 8080 to the internet.
+## Security: the passcode is asked once per phone
+Turn it on in **Settings → Security → Shop passcode** (4–8 digits). The phone you set it from
+is trusted automatically.
+
+- **Each new phone asks for the passcode once,** and you can give the phone a name ("Mike's iPhone").
+  After that it opens straight to the doors.
+- **Phones stay trusted through PC reboots and server restarts.** The trust cookie renews
+  itself whenever the phone uses the app, so it only expires if a phone goes unused for 400 days.
+- **Settings → Trusted phones** lists every phone with when it was added and last used. **Remove** a
+  lost phone or a departed employee's phone, or use **Remove all other phones** to make everyone re-enter it.
+- Changing the passcode does **not** sign out phones that are already trusted. It only affects new phones.
+  To turn the passcode off, type `0` in the box and save.
+- After 5 wrong tries, that phone is blocked for 15 minutes. Wrong tries are recorded in the activity log.
+- With a passcode on, the activity log shows which phone operated each door.
+- Trusted phones are stored in `devices.json` only as one-way hashes, so copying that file doesn't unlock anything.
+
+**iPhone note:** an icon added with *Add to Home Screen* keeps its own storage, separate from Safari.
+Enter the passcode inside the Home Screen app, not just in Safari. It's still only once.
+
+Without a passcode, anyone on the shop Wi-Fi who knows the address can operate the doors.
+Don't forward port 8080 to the internet.
 
 ## Files
 | File | Purpose |
@@ -66,4 +82,5 @@ option on Android phones.
 | `static/` | The web app (page, icons, manifest) |
 | `config.json` | Created on first run. Stores settings, including the password if you set one |
 | `activity.log` | Door activity, shown in Settings → Debug mode |
+| `devices.json` | Trusted phones (hashed). Delete it to make every phone re-enter the passcode |
 | `install-linux.sh`, `rogers-doors.service` | Auto-start on boot (systemd) |

@@ -12,3 +12,4 @@ web/config.json
 web/activity.log
 web/*.tmp
 __pycache__/
+web/devices.json

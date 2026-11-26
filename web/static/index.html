@@ -88,7 +88,7 @@
   /* settings */
   .topbar { display: flex; align-items: center; gap: 8px; padding: 4px 0 8px; }
   .topbar h1 { flex: 1; margin: 0; font-size: 22px; }
-  .group { background: var(--surface-hi); border-radius: 20px; padding: 16px; display: grid; gap: 14px; }
+  .group { background: var(--surface-hi); border-radius: 20px; padding: 16px; display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
   .field label { display: block; font-size: 13px; color: var(--sub); margin-bottom: 4px; }
   .field input { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--outline);
     border-radius: 10px; padding: 12px; font: inherit; }
@@ -136,7 +136,12 @@
   <section id="lock" class="hidden">
     <svg class="badge" style="width:84px;height:84px"><use href="#badge"/></svg>
     <h1>Rogers Two Way</h1>
-    <div id="lockMsg" style="color:var(--sub)">Enter PIN to operate doors</div>
+    <div id="lockMsg" style="color:var(--sub)">Enter the shop passcode</div>
+    <div class="note" style="margin-top:4px">Only needed once - this phone will be remembered.</div>
+    <div class="field" style="width:260px;margin-top:18px;text-align:left">
+      <label for="devName">Name this phone (optional)</label>
+      <input id="devName" maxlength="40" autocomplete="off" placeholder="e.g. Mike's iPhone">
+    </div>
     <div class="pins" id="pins"></div>
     <div class="pad" id="pad"></div>
   </section>
@@ -228,9 +233,16 @@
 
     <div class="label">Security</div>
     <div class="group">
-      <div class="field"><label for="pin">Access PIN (optional)</label>
+      <div class="field"><label for="pin">Shop passcode (optional)</label>
         <input id="pin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password">
         <small id="pinNote"></small></div>
+      <div id="devicesBox" class="hidden" style="display:grid;gap:10px">
+        <div style="font-weight:600">Trusted phones</div>
+        <div id="devices" style="display:grid;gap:8px"></div>
+        <div><button class="btn outline" id="removeOthers">Remove all other phones</button></div>
+        <div class="note">Removing a phone makes it ask for the passcode again. Changing the passcode
+          does not sign out phones that are already trusted.</div>
+      </div>
     </div>
 
     <div class="label">Troubleshooting</div>
@@ -238,7 +250,7 @@
       <div class="switch"><div class="txt"><div>Debug mode</div><div>Shows the activity log and controller address on the main screen</div></div>
         <input type="checkbox" class="toggle" id="debug"></div>
     </div>
-    <p class="note" style="margin-top:24px">Rogers Door Control web 1.0 · for ControlByWeb relay controllers.
+    <p class="note" style="margin-top:24px">Rogers Door Control web 1.1 · for ControlByWeb relay controllers.
       Settings are saved on the door-control PC and shared by every phone.</p>
   </section>
 </div>
@@ -300,6 +312,7 @@ let pinLen = 4, entered = "";
 async function showLock() {
   const info = await fetch("/api/lock").then(r => r.json()).catch(() => ({ pinLength: 4 }));
   pinLen = info.pinLength || 4; entered = "";
+  if (info.suggestedName && !$("devName").value) $("devName").placeholder = "e.g. " + info.suggestedName;
   drawPins(); show("lock"); stopPolling();
 }
 function drawPins() {
@@ -313,10 +326,14 @@ function buildPad() {
     const k = e.target.dataset && e.target.dataset.k; if (!k) return;
     if (k === "⌫") { entered = entered.slice(0, -1); drawPins(); return; }
     if (entered.length >= pinLen) return;
-    entered += k; drawPins(); $("lockMsg").textContent = "Enter PIN to operate doors"; $("lockMsg").style.color = "var(--sub)";
+    entered += k; drawPins(); $("lockMsg").textContent = "Enter the shop passcode"; $("lockMsg").style.color = "var(--sub)";
     if (entered.length === pinLen) {
-      try { await post("/api/unlock", { pin: entered }); show("home"); startPolling(); }
-      catch (_) { entered = ""; drawPins(); $("lockMsg").textContent = "Wrong PIN, try again"; $("lockMsg").style.color = "var(--error)"; }
+      try { await post("/api/unlock", { pin: entered, name: $("devName").value.trim() }); show("home"); startPolling(); }
+      catch (err) {
+        entered = ""; drawPins();
+        $("lockMsg").textContent = err.message === "Wrong passcode" ? "Wrong passcode, try again" : err.message;
+        $("lockMsg").style.color = "var(--error)";
+      }
     }
   });
 }
@@ -462,7 +479,12 @@ async function openSettings() {
   $("username").value = c.username; $("password").value = "";
   $("pwNote").textContent = c.passwordSet ? "A password is saved. Leave blank to keep it." : "";
   $("pulse").value = c.pulseSeconds; $("hold").checked = c.holdToActivate; $("debug").checked = c.debug;
-  $("pin").value = ""; $("pinNote").textContent = c.pinSet ? "A PIN is set. Leave blank to keep it, or type 0 to remove it." : "4–8 digits. Leave blank for no lock.";
+  $("pin").value = "";
+  $("pinNote").textContent = c.pinSet
+    ? "A passcode is set. Leave blank to keep it, or type 0 to turn it off."
+    : "4–8 digits, asked once on each new phone. Without one, anyone on the shop Wi-Fi can open the doors.";
+  $("devicesBox").classList.toggle("hidden", !c.pinSet);
+  if (c.pinSet) loadDevices();
   $("findResult").textContent = ""; $("findChips").innerHTML = "";
   $("doorEditors").innerHTML = "";
   c.doors.forEach(d => $("doorEditors").appendChild(doorEditor(d)));
@@ -521,7 +543,7 @@ $("findChips").addEventListener("click", (e) => {
 
 $("saveBtn").onclick = async () => {
   const pin = $("pin").value.trim();
-  if (pin && pin !== "0" && !/^\d{4,8}$/.test(pin)) { toast("PIN must be 4–8 digits"); return; }
+  if (pin && pin !== "0" && !/^\d{4,8}$/.test(pin)) { toast("Passcode must be 4–8 digits"); return; }
   const doors = [...$("doorEditors").children].map(g => ({
     relay: +g.dataset.relay,
     enabled: g.querySelector('[data-f="enabled"]').checked,
@@ -541,6 +563,42 @@ $("saveBtn").onclick = async () => {
 };
 function closeSettings() { show("home"); tick(); }
 $("backBtn").onclick = closeSettings;
+
+function ago(t) {
+  const m = Math.round((Date.now() / 1000 - t) / 60);
+  if (m < 2) return "just now"; if (m < 60) return m + " min ago";
+  const h = Math.round(m / 60); if (h < 48) return h + " h ago";
+  return Math.round(h / 24) + " days ago";
+}
+async function loadDevices() {
+  let list; try { list = await api("/api/devices"); } catch (_) { return; }
+  renderDevices(list);
+}
+function renderDevices(list) {
+  $("devices").innerHTML = list.length ? list.map(d => `<div class="row" style="flex-wrap:nowrap" data-id="${d.id}">
+      <div style="flex:1;min-width:0"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(d.name)}${d.current ? " <span class=\"note\">(this phone)</span>" : ""}</div>
+        <div class="note">Added ${new Date(d.created * 1000).toLocaleDateString()} · used ${ago(d.lastSeen)}</div></div>
+      <button class="textbtn" data-act="rename" style="padding:6px 4px">Rename</button>
+      <button class="textbtn" data-act="remove" style="color:var(--error);padding:6px 4px">Remove</button></div>`).join("")
+    : '<div class="note">No phones trusted yet.</div>';
+}
+$("devices").addEventListener("click", async (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  const id = b.closest("[data-id]").dataset.id;
+  try {
+    if (b.dataset.act === "remove") {
+      if (!confirm("Remove this phone? It will need the passcode again.")) return;
+      renderDevices(await post("/api/devices/remove", { id }));
+    } else {
+      const name = prompt("Name for this phone:"); if (!name) return;
+      renderDevices(await post("/api/devices/rename", { id, name }));
+    }
+  } catch (err) { if (err.message !== "locked") toast(err.message); }
+});
+$("removeOthers").onclick = async () => {
+  if (!confirm("Remove every other phone? They will all need the passcode again.")) return;
+  try { renderDevices(await post("/api/devices/remove-others")); toast("Other phones removed"); } catch (err) { toast(err.message); }
+};
 
 // ------------------------------------------------------------------ start
 buildPad();
